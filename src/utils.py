@@ -32,8 +32,13 @@ def load_config(path):
     required = {"dataset", "encoder", "encoder_revision", "generator", "generator_revision",
                 "query_seed", "samples", "temperature", "top_p", "target_words", "max_new_tokens",
                 "max_length", "batch_size", "top_k", "include_query", "data_dir", "cache_dir", "threads"}
+    if isinstance(settings, dict):
+        settings.setdefault("match_lengths", False)
+    required.add("match_lengths")
     if not isinstance(settings, dict) or set(settings) != required:
         raise ValueError(f"run must contain exactly: {', '.join(sorted(required))}")
+    if type(settings["match_lengths"]) is not bool:
+        raise ValueError("match_lengths must be boolean")
     seeds = config["seeds"]
     if not isinstance(seeds, list) or len(seeds) < 3 or any(type(s) is not int for s in seeds):
         raise ValueError("Use at least three integer generation seeds")

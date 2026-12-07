@@ -30,8 +30,15 @@ class Encoder:
         vectors = []
         size = self.settings["batch_size"]
         for start in range(0, len(texts), size):
-            inputs = self.tokenizer(texts[start:start + size], padding=True, truncation=True,
-                                    max_length=self.settings["max_length"], return_tensors="pt")
+            batch = texts[start:start + size]
+            if any(isinstance(item, list) for item in batch):
+                # Matched generations already contain the exact token IDs, including special tokens.
+                ids = [item if isinstance(item, list) else self.tokenizer.encode(
+                    item, truncation=True, max_length=self.settings["max_length"]) for item in batch]
+                inputs = self.tokenizer.pad({"input_ids": ids}, padding=True, return_tensors="pt")
+            else:
+                inputs = self.tokenizer(batch, padding=True, truncation=True,
+                                        max_length=self.settings["max_length"], return_tensors="pt")
             inputs = inputs.to(self.settings["device"])
             hidden = self.model(**inputs).last_hidden_state
             pooled = mean_pool(hidden, inputs["attention_mask"])
@@ -71,7 +78,7 @@ def query_embeddings(queries, method, records, encoder, include_query=True):
     grouped = {qid: [] for qid in queries}
     for record in records:
         if record["identity"]["method"] == method:
-            grouped[record["identity"]["qid"]].append(record["text"])
+            grouped[record["identity"]["qid"]].append(record.get("matched_ids", record["text"]))
     texts, counts = [], []
     for qid, query in queries.items():
         if not grouped[qid]:

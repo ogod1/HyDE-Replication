@@ -5,6 +5,9 @@ import numpy as np
 import pytest
 import torch
 
+from transformers import BertTokenizerFast
+
+from audit import match_lengths
 from data import load_dataset
 from evaluate import evaluate
 from generate import generate_queries
@@ -31,6 +34,25 @@ def test_averaging():
         np.testing.assert_allclose(query_embeddings({"1": "q"}, method, records, encoder), [[1, 2]])
         np.testing.assert_allclose(query_embeddings({"1": "q"}, method, records, encoder, False), [[0, 4]])
     np.testing.assert_allclose(query_embeddings({"1": "q"}, "query", [], encoder), [[2, 0]])
+
+def test_matched_inputs(tmp_path):
+    vocab = tmp_path / "vocab.txt"
+    vocab.write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\na\nb\nc\nd\n")
+    tokenizer = BertTokenizerFast(vocab_file=str(vocab))
+    records = []
+    for sample, expansion, hyde in [(0, "a", "a b c"), (1, "a b c d", "b c d")]:
+        for method, text in [("expansion", expansion), ("hyde", hyde)]:
+            records.append({"identity": {"qid": "1", "sample": sample, "method": method},
+                            "text": text, "encoder_tokens": len(tokenizer.encode(text))})
+    match_lengths(records, tokenizer, max_length=4)
+    assert [r["retrieval_tokens"] for r in records] == [3, 3, 4, 4]
+    assert [r["retrieval_text"] for r in records] == ["a", "a", "a b", "b c"]
+    batches = []
+    def encode(inputs):
+        batches.append(inputs)
+        return np.ones((len(inputs), 2))
+    query_embeddings({"1": "raw query"}, "hyde", records, SimpleNamespace(encode=encode))
+    assert batches == [["raw query", tokenizer.encode("a"), tokenizer.encode("b c")]]
 
 def test_metrics():
     qrels = {"q1": {"a": 2, "b": 1}, "q2": {"c": 1}}

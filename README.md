@@ -20,6 +20,8 @@ python src/run.py download
 - `configs/scifact.yaml`: pinned Contriever and Qwen2.5-7B-Instruct revisions, 10 pilot queries, and three generation seeds.
 - `configs/smoke.yaml`: Qwen2.5-0.5B-Instruct and three training queries for local checks.
 
+With `match_lengths: true`, each pair uses the shorter generated text's token count, which we capped at the encoder limit. The original query keeps its standard encoder limit. The review CSV has both the full generation and the decoded retrieval input. `match_lengths: false` does the original comparison and uses a separate output directory.
+
 Edit hyperparameters in YAML. Retrieval uses unnormalized mean pooling and exact inner product. The generator and sampling settings differ from the original paper.
 
 ## Run
@@ -50,13 +52,11 @@ Add `--offline` to use cached models and data. Use a new output directory after 
 
 ## Figures
 
-![Query, Expansion, and HyDE smoke-test nDCG and recall](figures/scifact-smoke.png)
+![SciFact nDCG@10 and Recall@100 for raw queries, Expansion, and HyDE at matched and original text lengths](figures/scifact-length-comparison.png)
 
-Initial smoke test with three training queries, Qwen 0.5B, and one seed
+On 300 SciFact test queries, HyDE scored higher than Expansion on nDCG@10 at both matched and original text lengths. Both methods improved Recall@100 over the raw query. The whiskers show one standard deviation across three generation seeds.
 
-Full-test raw-query baseline: **nDCG@10 0.6493**, **Recall@100 0.9260**.
-
-Generate a figure from a completed run:
+Plot the raw-query baseline separately:
 
 ```bash
 python src/plot_results.py runs/baseline/query
@@ -64,11 +64,9 @@ python src/plot_results.py runs/baseline/query
 
 ## TODO
 
-Set up jetstream2 – https://github.com/Saipraneet/jetstream2-guide.
-
-Run full 7B test on baseline.
-
-Retrieval optimizations – FAISS to start.
+- Run on jetstream2 – [https://github.com/Saipraneet/jetstream2-guide](https://github.com/Saipraneet/jetstream2-guide).
+- Document SciFact results and length matching for main report.
+- Retrieval optimizations – FAISS to start.
 
 ## References
 

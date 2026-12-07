@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import torch
 from transformers import AutoTokenizer
 
-from audit import audit_generations
+from audit import audit_generations, match_lengths
 from data import download_dataset, load_dataset
 from evaluate import evaluate, paired_bootstrap, summarize
 from generate import generate_queries
@@ -53,17 +53,19 @@ def run_pipeline(args):
                         "batch_size": args.batch_size, "max_length": args.max_length,
                         "pooling": "masked_mean", "normalize": False, "dtype": "float32"}
 
+    # Qwen FP16 sampling can produce nonfinite probabilities on MPS.
+    generation_dtype = {"cpu": "float32", "mps": "bfloat16", "cuda": "float16"}[device]
     generation = {**shared, "code_hash": generator_hash, "model": args.generator, "seed": args.seed,
                   "revision": None, "samples": args.samples, "temperature": args.temperature,
                   "top_p": args.top_p, "target_words": args.target_words,
                   "max_new_tokens": args.max_new_tokens,
-                  "dtype": "float32" if device == "cpu" else "float16"}
+                  "dtype": generation_dtype}
 
     if any(method != "query" for method in args.methods):
         generation["revision"] = args.generator_revision
 
     identity = {"dataset": args.dataset, "split": args.split, "methods": args.methods,
-                "generation_only": args.generation_only,
+                "generation_only": args.generation_only, "match_lengths": args.match_lengths,
                 "data_hash": fingerprint([corpus, queries, qrels]), "query_ids": list(queries),
                 "corpus_count": len(corpus), "query_seed": args.query_seed,
                 "include_query": args.include_query, "top_k": args.top_k,
@@ -100,6 +102,8 @@ def run_pipeline(args):
             length = len(tokenizer.encode(record["text"], add_special_tokens=True))
             record["encoder_tokens"] = length
             record["encoder_truncated"] = length > args.max_length
+        if args.match_lengths:
+            match_lengths(records, tokenizer, args.max_length)
     with (args.output / "generations.jsonl").open("w") as f:
         for record in records:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
