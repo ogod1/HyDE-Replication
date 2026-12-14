@@ -17,6 +17,16 @@ def build_prompt(query, dataset, method, target_words):
         else:
             instruction = "Write a financial article passage to answer the question."
         instruction += f" Use about {target_words} words. Return only the passage."
+    elif method == "neutral":
+        topic = ("a scientific paper passage describing a study designed to test the claim"
+                 if dataset == "scifact" else "a financial article passage examining the question")
+        instruction = (
+            f"Write {topic}. Use connected prose and declarative sentences. "
+            "Describe the objective and what would be measured to determine whether "
+            "the relationship holds. Preserve the entities and relationship without "
+            "assuming it holds. Do not include results, predictions, answers, or conclusions. "
+            f"Use about {target_words} words. Return only the passage."
+        )
     elif method == "expansion":
         instruction = (
             "Write a semicolon-separated list of search phrases for the information need. "

@@ -19,6 +19,8 @@ run:
   batch_size: 16
   top_k: 100
   include_query: true
+  match_lengths: true
+  include_neutral: true
   data_dir: data
   cache_dir: cache
   threads: 4

@@ -1,6 +1,7 @@
 import argparse
 import gc
 import importlib.metadata
+import importlib.util
 import json
 import platform
 import subprocess
@@ -14,7 +15,7 @@ from transformers import AutoTokenizer
 from audit import audit_generations, match_lengths
 from data import download_dataset, load_dataset
 from evaluate import evaluate, paired_bootstrap, summarize
-from generate import generate_queries
+from generate import Generator, generate_queries
 from retrieve import Encoder, corpus_embeddings, query_embeddings, search
 from utils import fingerprint, load_config, model_path, write_json
 
@@ -22,7 +23,6 @@ SOURCE = Path(__file__).resolve().parent
 
 
 def run_pipeline(args):
-    # load queries and corpus
     started = time.perf_counter()
     if args.offline:
         dataset_path = args.data_dir / args.dataset
@@ -41,11 +41,15 @@ def run_pipeline(args):
         else:
             device = "cpu"
     print(f"Device: {device}", flush=True)
-    # Record model settings and source versions
-    versions = {name: importlib.metadata.version(name) for name in ("torch", "transformers", "numpy", "pytrec-eval-terrier")}
+
+    packages = ("torch", "transformers", "numpy", "pytrec-eval-terrier")
+    versions = {name: importlib.metadata.version(name) for name in packages}
     code_hash = fingerprint({p.name: p.read_text() for p in sorted(SOURCE.glob("*.py"))})
     encoder_hash = fingerprint([(SOURCE / name).read_text() for name in ("utils.py", "retrieve.py")])
-    generator_hash = fingerprint([(SOURCE / name).read_text() for name in ("utils.py", "generate.py")])
+    generator_files = ["utils.py", "generate.py"]
+    if args.backend == "mlx":
+        generator_files.append("mlx_generator.py")
+    generator_hash = fingerprint([(SOURCE / name).read_text() for name in generator_files])
     shared = {"device": device, "offline": args.offline, "versions": versions}
 
     encoder_settings = {**shared, "code_hash": encoder_hash, "model": args.encoder,
@@ -61,8 +65,17 @@ def run_pipeline(args):
                   "max_new_tokens": args.max_new_tokens,
                   "dtype": generation_dtype}
 
+    factory = Generator
     if any(method != "query" for method in args.methods):
         generation["revision"] = args.generator_revision
+        if args.backend == "mlx":
+            # Keep MLX optional for CPU and CUDA runs.
+            from mlx_generator import MlxGenerator
+
+            factory = MlxGenerator
+            mlx_versions = {name: importlib.metadata.version(name) for name in ("mlx", "mlx-lm")}
+            generation.update(backend="mlx", device="mlx", dtype="checkpoint",
+                              versions={**versions, **mlx_versions})
 
     identity = {"dataset": args.dataset, "split": args.split, "methods": args.methods,
                 "generation_only": args.generation_only, "match_lengths": args.match_lengths,
@@ -86,7 +99,8 @@ def run_pipeline(args):
                 "notes": "Qwen substitution and one-sample default; not an exact paper reproduction."}
     write_json(manifest_path, manifest)
     generation_start = time.perf_counter()
-    records = generate_queries(queries, args.dataset, args.methods, generation, args.cache_dir / "generation")
+    records = generate_queries(queries, args.dataset, args.methods, generation,
+                               args.cache_dir / "generation", factory)
     generation_seconds = time.perf_counter() - generation_start
     gc.collect()
     if device == "cuda":
@@ -116,7 +130,6 @@ def run_pipeline(args):
         print(f"Saved generation pilot to {args.output}", flush=True)
         return
 
-    # retrieve documents and eval for each method on the same queries
     encoder = Encoder(encoder_settings)
     documents, cache_key = corpus_embeddings(corpus, encoder, args.cache_dir / "embeddings")
     all_metrics = {}
@@ -142,10 +155,11 @@ def make_options(config, stage, output, seed=0, device="auto", offline=False):
     settings = config["run"].copy()
     settings["data_dir"] = Path(settings["data_dir"])
     settings["cache_dir"] = Path(settings["cache_dir"])
+    methods = ["expansion", "neutral", "hyde"] if settings["include_neutral"] else ["expansion", "hyde"]
     settings.update(
         output=Path(output),
         split="train" if training else "test",
-        methods=["query"] if stage == "baseline" else ["expansion", "hyde"],
+        methods=["query"] if stage == "baseline" else methods,
         limit=config["pilot_queries"] if training else None,
         generation_only=stage == "pilot",
         seed=seed,
@@ -156,7 +170,8 @@ def make_options(config, stage, output, seed=0, device="auto", offline=False):
 
 
 def save_protocol(config, output):
-    names = ("generate.py", "retrieve.py", "data.py", "run.py", "evaluate.py", "utils.py")
+    names = ("generate.py", "mlx_generator.py", "retrieve.py", "data.py", "run.py",
+             "evaluate.py", "utils.py", "audit.py")
     source_hashes = {name: fingerprint((SOURCE / name).read_text()) for name in names}
     protocol = {"config": config, "source_hashes": source_hashes}
     path = output / "protocol.json"
@@ -181,6 +196,11 @@ def main():
         return
     if args.output is None:
         parser.error("--output is required for this stage")
+    if config["run"]["backend"] == "mlx" and args.stage != "baseline":
+        if platform.system() != "Darwin" or platform.machine() != "arm64":
+            parser.error("Use configs/scifact.yaml on this machine. The MLX config targets Apple Silicon.")
+        if importlib.util.find_spec("mlx_lm") is None:
+            parser.error("Install MLX with python -m pip install mlx-lm==0.29.1 mlx==0.32.4")
     save_protocol(config, args.output)
 
     runtime = {"device": args.device, "offline": args.offline}
@@ -195,7 +215,7 @@ def main():
     baseline_options = make_options(config, stage, baseline, **runtime)
     baseline_options.methods = ["query"]
 
-    run_pipeline(baseline_options) # use cached queries
+    run_pipeline(baseline_options)
     if args.stage == "baseline":
         return
     paths = []

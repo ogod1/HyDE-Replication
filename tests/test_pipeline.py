@@ -29,7 +29,7 @@ def test_search():
 def test_averaging():
     encoder = SimpleNamespace(encode=lambda texts: np.array([{"q": [2., 0.], "h": [0., 4.]}[t]
                                                              for t in texts]))
-    for method in ("hyde", "expansion"):
+    for method in ("hyde", "neutral", "expansion"):
         records = [{"identity": {"method": method, "qid": "1"}, "text": "h"}]
         np.testing.assert_allclose(query_embeddings({"1": "q"}, method, records, encoder), [[1, 2]])
         np.testing.assert_allclose(query_embeddings({"1": "q"}, method, records, encoder, False), [[0, 4]])
@@ -47,12 +47,16 @@ def test_matched_inputs(tmp_path):
     match_lengths(records, tokenizer, max_length=4)
     assert [r["retrieval_tokens"] for r in records] == [3, 3, 4, 4]
     assert [r["retrieval_text"] for r in records] == ["a", "a", "a b", "b c"]
+    records.append({"identity": {"qid": "1", "sample": 1, "method": "neutral"},
+                    "text": "a", "encoder_tokens": 3})
+    match_lengths(records, tokenizer, max_length=4)
+    assert [r["retrieval_tokens"] for r in records] == [3, 3, 3, 3, 3]
     batches = []
     def encode(inputs):
         batches.append(inputs)
         return np.ones((len(inputs), 2))
     query_embeddings({"1": "raw query"}, "hyde", records, SimpleNamespace(encode=encode))
-    assert batches == [["raw query", tokenizer.encode("a"), tokenizer.encode("b c")]]
+    assert batches == [["raw query", tokenizer.encode("a"), tokenizer.encode("b")]]
 
 def test_metrics():
     qrels = {"q1": {"a": 2, "b": 1}, "q2": {"c": 1}}

@@ -76,21 +76,27 @@ def summarize(paths, baseline=None):
             }
     if "hyde" in runs[0] and "expansion" in runs[0]:
         averaged = {}
-        for method in ("hyde", "expansion"):
-            ids = runs[0][method]["per_query"]
-            averaged[method] = {}
-            for qid in ids:
-                averaged[method][qid] = {}
-                for metric in METRICS:
-                    values = [run[method]["per_query"][qid][metric] for run in runs]
-                    averaged[method][qid][metric] = float(np.mean(values))
-        summary["paired_comparisons"] = {}
-        for metric in METRICS:
-            comparison = paired_bootstrap(averaged["hyde"], averaged["expansion"], metric=metric)
-            differences = [r["hyde"]["mean"][metric] - r["expansion"]["mean"][metric] for r in runs]
-            comparison.update(seed_differences=differences,
-                              seed_sd=float(np.std(differences, ddof=1)) if len(runs) > 1 else None)
-            summary["paired_comparisons"][metric] = comparison
+        for method in runs[0]:
+            averaged[method] = {
+                qid: {metric: float(np.mean([run[method]["per_query"][qid][metric] for run in runs]))
+                      for metric in METRICS}
+                for qid in reference["query_ids"]
+            }
+
+        def compare(first, second):
+            results = {}
+            for metric in METRICS:
+                comparison = paired_bootstrap(averaged[first], averaged[second], metric=metric)
+                differences = [r[first]["mean"][metric] - r[second]["mean"][metric] for r in runs]
+                comparison.update(seed_differences=differences,
+                                  seed_sd=float(np.std(differences, ddof=1)) if len(runs) > 1 else None)
+                results[metric] = comparison
+            return results
+
+        summary["paired_comparisons"] = compare("hyde", "expansion")
+        if "neutral" in runs[0]:
+            summary["hyde_minus_neutral"] = compare("hyde", "neutral")
+            summary["neutral_minus_expansion"] = compare("neutral", "expansion")
         summary["ci_scope"] = "Query bootstrap after averaging generation seeds; not a joint seed/query CI."
     if baseline is not None:
         baseline = Path(baseline)

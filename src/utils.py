@@ -34,11 +34,17 @@ def load_config(path):
                 "max_length", "batch_size", "top_k", "include_query", "data_dir", "cache_dir", "threads"}
     if isinstance(settings, dict):
         settings.setdefault("match_lengths", False)
-    required.add("match_lengths")
+        settings.setdefault("include_neutral", False)
+        settings.setdefault("backend", "torch")
+    required.update(("match_lengths", "include_neutral", "backend"))
     if not isinstance(settings, dict) or set(settings) != required:
         raise ValueError(f"run must contain exactly: {', '.join(sorted(required))}")
     if type(settings["match_lengths"]) is not bool:
         raise ValueError("match_lengths must be boolean")
+    if type(settings["include_neutral"]) is not bool:
+        raise ValueError("include_neutral must be boolean")
+    if settings["backend"] not in ("torch", "mlx"):
+        raise ValueError("backend must be torch or mlx")
     seeds = config["seeds"]
     if not isinstance(seeds, list) or len(seeds) < 3 or any(type(s) is not int for s in seeds):
         raise ValueError("Use at least three integer generation seeds")

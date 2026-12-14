@@ -7,10 +7,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-LABELS = {"query": "Query", "expansion": "Expansion", "hyde": "HyDE"}
+LABELS = {"query": "Query", "expansion": "Expansion", "neutral": "Neutral", "hyde": "HyDE"}
 BLUE, SAGE, CLAY = "#607F8C", "#7FA397", "#C28B77"
 INK, GRID, GRAY = "#474747", "#DFDFDA", "#AAA69F"
-COLORS = {"query": BLUE, "expansion": CLAY, "hyde": SAGE}
+COLORS = {"query": BLUE, "expansion": CLAY, "neutral": "#9885A6", "hyde": SAGE}
 
 # Reference from VLM4Rec – https://arxiv.org/abs/2603.12625
 

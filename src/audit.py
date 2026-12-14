@@ -6,14 +6,14 @@ from utils import write_json
 
 
 def match_lengths(records, tokenizer, max_length):
-    pairs = {}
+    groups = {}
     for record in records:
         identity = record["identity"]
         key = (identity["qid"], identity["sample"])
-        pairs.setdefault(key, {})[identity["method"]] = record
-    for pair in pairs.values():
-        budget = min(max_length, pair["hyde"]["encoder_tokens"], pair["expansion"]["encoder_tokens"])
-        for record in pair.values():
+        groups.setdefault(key, []).append(record)
+    for group in groups.values():
+        budget = min(max_length, min(r["encoder_tokens"] for r in group))
+        for record in group:
             ids = tokenizer.encode(record["text"], truncation=True, max_length=budget)
             record["matched_ids"] = ids
             record["retrieval_tokens"] = len(ids)
